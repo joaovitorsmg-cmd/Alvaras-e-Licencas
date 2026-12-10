@@ -11,6 +11,7 @@
  *  7. Registro sem override fica limpo após importação
  */
 const { chromium } = require('playwright');
+require('./_no_prod'); // nunca escrever no Supabase de produção
 const path = require('path');
 
 const FILE_URL = 'file://' + path.resolve(__dirname, '../index.html');

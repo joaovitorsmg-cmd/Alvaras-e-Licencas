@@ -3,6 +3,7 @@
  * Cobre: init, KPIs, filtros, sort, edição, auditoria, abas, importação, relatórios
  */
 const { chromium } = require('playwright');
+require('./_no_prod'); // nunca escrever no Supabase de produção
 const path = require('path');
 const fs = require('fs');
 

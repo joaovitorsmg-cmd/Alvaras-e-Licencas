@@ -2,6 +2,7 @@
  * Teste de fluxo completo: tela vazia → upload XLS → confirmação → tabela preenchida
  */
 const { chromium } = require('playwright');
+require('./_no_prod'); // nunca escrever no Supabase de produção
 const path = require('path');
 const fs = require('fs');
 

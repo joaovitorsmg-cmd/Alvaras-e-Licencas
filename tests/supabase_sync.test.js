@@ -1,5 +1,6 @@
 /** Sincronização com Supabase (PostgREST simulado via route): carga, merge, grava só o que mudou, zerar */
 const { chromium } = require('playwright');
+require('./_no_prod'); // nunca escrever no Supabase de produção
 const path = require('path');
 const URL = 'file://' + path.resolve(__dirname, '../index.html');
 let fail = 0;
