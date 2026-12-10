@@ -94,7 +94,7 @@ input,select,textarea{font-family:var(--font);font-size:14px}
 .tab-panel.active{display:block}
 
 /* ─── KPI CARDS ────────────────────────────────────────────────── */
-.kpi-bar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.kpi-bar,.rn-kpis{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
 .kpi-card{
   flex:1;min-width:130px;max-width:220px;padding:12px 14px;
   background:var(--surface);border:1px solid var(--border);
@@ -370,6 +370,7 @@ html[data-theme="dark"] .obrig-badge{background:#3A1E00;color:#FFB74D;border-col
 <!-- TABS -->
 <nav class="tabs-nav">
   <button class="tab-btn active" data-tab="geral" onclick="switchTab('geral',this)">📋 Visão Geral</button>
+  <button class="tab-btn" data-tab="renovacoes" onclick="switchTab('renovacoes',this)">⏳ Renovações</button>
   <button class="tab-btn" data-tab="historico" onclick="switchTab('historico',this)">📜 Histórico</button>
   <button class="tab-btn" data-tab="relatorios" onclick="switchTab('relatorios',this)">📊 Relatórios</button>
   <button class="tab-btn" data-tab="importar" onclick="switchTab('importar',this)">⬆ Importar Planilha</button>
@@ -449,6 +450,30 @@ html[data-theme="dark"] .obrig-badge{background:#3A1E00;color:#FFB74D;border-col
     </table>
   </div>
   <p id="tableFooter" style="font-size:11px;color:var(--text3);margin-top:6px;padding:0 4px"></p>
+</div>
+
+<!-- ══ TAB: RENOVAÇÕES ═══════════════════════════════════════════════ -->
+<div id="tab-renovacoes" class="tab-panel">
+  <div class="rn-kpis" id="rnKpis"></div>
+  <div class="filter-bar">
+    <div class="filter-group"><label>Região</label>
+      <select id="rnRegiao" onchange="renderRenovacoes()"><option value="">Todas</option><option value="NORTE">Norte</option><option value="SUL">Sul</option></select></div>
+    <div class="filter-group"><label>Filial</label><select id="rnFilial" onchange="renderRenovacoes()"><option value="">Todas</option></select></div>
+    <div class="filter-group"><label>Auditor</label><select id="rnAuditor" onchange="renderRenovacoes()"><option value="">Todos</option></select></div>
+    <div class="filter-group"><label>Documento</label><select id="rnTipo" onchange="renderRenovacoes()"><option value="">Todos</option></select></div>
+    <div class="filter-group"><label>Agrupar por</label>
+      <select id="rnGroup" onchange="renderRenovacoes()"><option value="">Nenhum</option><option value="filial">Filial</option><option value="auditor">Auditor</option></select></div>
+    <div class="filter-spacer"></div>
+    <button class="btn btn-secondary btn-sm" onclick="rnReset()">✕ Limpar</button>
+    <button class="btn btn-primary btn-sm" onclick="exportCsvRenovacoes()">⬇ CSV p/ cobrança</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Filial</th><th>Auditor</th><th>Documento</th><th>Faixa</th><th>Vencimento</th><th>Início da renovação</th><th>Status</th><th>Ações</th></tr></thead>
+      <tbody id="rnTbody"></tbody>
+    </table>
+  </div>
+  <p id="rnFooter" style="font-size:11px;color:var(--text3);margin-top:6px;padding:0 4px"></p>
 </div>
 
 <!-- ══ TAB: HISTÓRICO ════════════════════════════════════════════════ -->
@@ -696,6 +721,17 @@ const CONFIG = {
 };
 // Filiais excluídas de todos os relatórios e da tabela principal: MIN(15) ADM(18) CBA(20) UNA(26) VNP(33) GUA(39)
 const FILIAIS_EXCLUIDAS = new Set([15, 18, 20, 26, 33, 39]);
+// Prazo (dias antes do vencimento) para INICIAR a renovação — fonte: planilha PRAZO_INICIO_RENOVAÇÃO_LICENÇAS.
+// Tem prioridade sobre o catálogo importado (evita divergência, ex.: RENASEM = 120).
+const PRAZO_RENOVACAO = {
+  'ALVARA MUNICIPAL (PREFEITURA)':30,'ALVARA DO CORPO DE BOMBEIROS':90,'LICENCA SECRETARIA DE MEIO AMBIENTE':120,
+  'REGISTROS CREA/RT':30,'REGISTROS CRMV/RT':30,'LICENCA ESTADUAL PARA HERBICIDAS':90,'LICENCA ESTADUAL PARA VACINAS':60,
+  'MAPA - SIPEAGRO':30,'NUMERO OFICIAL DO IMOVEL':30,'LICENCA IBAMA':10,'REGISTRO CREA/PJ':30,'REGISTRO CRMV/PJ':30,
+  'FILIACAO COLETA DE EMBALAGEM':30,'LICENCA RENASEM':120,'ALVARA SANITARIO':30,'CERTIFICADO BRIGADA DE INCENDIO':30,
+  'CERTIDAO DE USO DO SOLO':30,'LICENCA ESTADUAL PARA SEMENTES':30,'OUTORGA DE AGUA':90
+};
+// Substituída pelo RENASEM — não entra na cobrança de renovação
+const DOCS_SEM_COBRANCA = new Set(['LICENCA ESTADUAL PARA SEMENTES']);
 
 /* ─── UTILS ───────────────────────────────────────────────────────────── */
 function norm(s){
@@ -819,14 +855,22 @@ function deriveRegistro(r){
     const d=new Date(dataVenc+'T00:00:00');
     diasParaVencer=Math.round((d-today)/(1000*60*60*24));
   }
-  const diasAntes=cat.diasAntes||0;
-  const emJanelaRenovacao=diasParaVencer!==null&&diasParaVencer>=0&&diasAntes>0&&diasParaVencer<=diasAntes&&!['ok','aprovado'].includes(urgencia);
+  const pz=PRAZO_RENOVACAO[norm(r.docKey)];
+  const diasAntes=pz!==undefined?pz:0; // a planilha de prazos é a única fonte
+  const emJanelaRenovacao=diasParaVencer!==null&&diasParaVencer>=0&&diasAntes>0&&diasParaVencer<=diasAntes;
   const semDocumento=urgencia==='pendente'&&!!dataVenc;
   let dataInicioRenovacao=null;
   if(dataVenc&&diasAntes>0){
     const dv=new Date(dataVenc+'T00:00:00');
     dv.setDate(dv.getDate()-diasAntes);
-    dataInicioRenovacao=dv.toISOString().split('T')[0];
+    dataInicioRenovacao=dv.getFullYear()+'-'+pad2(dv.getMonth()+1)+'-'+pad2(dv.getDate());
+  }
+  // Faixa de cobrança (aba Renovações)
+  let faixaRenov=null;
+  if(!DOCS_SEM_COBRANCA.has(norm(r.docKey))&&diasParaVencer!==null){
+    if(diasParaVencer<0) faixaRenov='vencido';
+    else if(diasAntes>0&&diasParaVencer<=diasAntes) faixaRenov=diasParaVencer<=30?'agora':'iniciar';
+    else if(diasAntes>0&&diasParaVencer<=diasAntes+30) faixaRenov='proximo';
   }
   return {
     id:r.id, filialId:r.filialId, branch, docNome:r.docNome||'',
@@ -834,7 +878,7 @@ function deriveRegistro(r){
     diasParaVencer, urgencia, justificativa:justif,
     obrigatorio:r.obrigatorio||false,
     updatedBy:ov.updatedBy||null, updatedAt:ov.updatedAt||null,
-    emJanelaRenovacao, semDocumento, dataInicioRenovacao, diasAntes,
+    emJanelaRenovacao, semDocumento, dataInicioRenovacao, diasAntes, faixaRenov,
   };
 }
 
@@ -909,7 +953,7 @@ function urgBadge(u){
   const m=URGENCY_META[u]||URGENCY_META.sem_protocolo;
   return `<span class="urg ${m.cls}">${m.icon} ${m.label}</span>`;
 }
-function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 
 /* ─── REGIONAL SUMMARY ───────────────────────────────────────────────────────*/
 function setRegiao(r){
@@ -1138,8 +1182,102 @@ function switchTab(tabId, btn){
   if(panel) panel.classList.add('active');
   if(btn) btn.classList.add('active');
   if(tabId==='historico')  renderHistory();
+  if(tabId==='renovacoes') renderRenovacoes();
   if(tabId==='relatorios') renderReports();
   if(tabId==='importar')   renderImportHist();
+}
+
+/* ─── ABA RENOVAÇÕES ─────────────────────────────────────────────────────*/
+const FAIXAS_RENOV=[
+  {key:'vencido', label:'Vencidos',           sub:'já venceram',                     color:'var(--red)'},
+  {key:'agora',   label:'Cobrar agora',       sub:'janela aberta · vence em ≤30d',   color:'var(--orange)'},
+  {key:'iniciar', label:'Iniciar renovação',  sub:'janela aberta · vence em >30d',   color:'var(--amber)'},
+  {key:'proximo', label:'Abre em até 30 dias',sub:'janela ainda não abriu',          color:'var(--accent)'},
+];
+var rnFaixa=null;
+function rnReset(){
+  rnFaixa=null;
+  ['rnRegiao','rnFilial','rnAuditor','rnTipo','rnGroup'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  renderRenovacoes();
+}
+function rnFill(id,opts,cur){
+  const el=document.getElementById(id); if(!el) return;
+  const first=el.options[0].outerHTML;
+  el.innerHTML=first+opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  el.value=opts.some(([v])=>String(v)===String(cur))?cur:'';
+}
+function rnBaseList(){
+  return (activeDados.registros||[]).filter(r=>!FILIAIS_EXCLUIDAS.has(r.filialId)).map(deriveRegistro).filter(r=>r.faixaRenov);
+}
+function rnFiltered(){
+  const g=id=>document.getElementById(id)?.value||'';
+  const fR=g('rnRegiao'),fF=g('rnFilial'),fA=g('rnAuditor'),fT=g('rnTipo');
+  let l=rnBaseList();
+  if(fR) l=l.filter(r=>(r.branch.regiao||'')===fR);
+  if(fF) l=l.filter(r=>String(r.filialId)===fF);
+  if(fA) l=l.filter(r=>r.branch.auditor===fA);
+  if(fT) l=l.filter(r=>r.catalogKey===fT);
+  return l;
+}
+function rnSort(l,group){
+  const gk=r=>group==='filial'?(r.branch.sigla||''):group==='auditor'?(r.branch.auditor||''):'';
+  return [...l].sort((a,b)=>gk(a).localeCompare(gk(b),'pt-BR')||(a.diasParaVencer-a.diasAntes)-(b.diasParaVencer-b.diasAntes)||a.docNome.localeCompare(b.docNome,'pt-BR'));
+}
+function rnFaixaBadge(k){
+  const f=FAIXAS_RENOV.find(x=>x.key===k); if(!f) return '';
+  return `<span class="urg" style="border-left:3px solid ${f.color}">${esc(f.label)}</span>`;
+}
+function rnInicioTxt(r){
+  if(r.faixaRenov==='vencido') return `<span style="color:var(--red);font-weight:700">venceu há ${-r.diasParaVencer}d</span>`;
+  const d=r.diasParaVencer-r.diasAntes;
+  const t=d<0?`iniciou há ${-d}d`:d===0?'inicia hoje':`inicia em ${d}d`;
+  return `${fmtDate(r.dataInicioRenovacao)}<br><span style="font-size:10px;color:${d<=0?'var(--orange)':'var(--text3)'}">${t} · vence em ${r.diasParaVencer}d</span>`;
+}
+function renderRenovacoes(){
+  const tb=document.getElementById('rnTbody'); if(!tb) return;
+  const base=rnBaseList();
+  const val=id=>document.getElementById(id)?.value||'';
+  const filiais=activeDados.filiais.filter(b=>!FILIAIS_EXCLUIDAS.has(b.id)).sort((a,b)=>a.sigla.localeCompare(b.sigla,'pt-BR')).map(b=>[String(b.id),b.sigla+' — '+b.nome]);
+  const auds=[...new Set(activeDados.filiais.filter(b=>!FILIAIS_EXCLUIDAS.has(b.id)).map(b=>b.auditor).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(a=>[a,a]);
+  const tipos=(activeDados.catalogo||[]).filter(c=>PRAZO_RENOVACAO[norm(c.key)]!==undefined&&!DOCS_SEM_COBRANCA.has(norm(c.key))).map(c=>[c.key,c.nome]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
+  rnFill('rnFilial',filiais,val('rnFilial'));rnFill('rnAuditor',auds,val('rnAuditor'));rnFill('rnTipo',tipos,val('rnTipo'));
+  const list=rnFiltered();
+  const cnt=k=>list.filter(r=>r.faixaRenov===k).length;
+  const kb=document.getElementById('rnKpis');
+  kb.innerHTML=FAIXAS_RENOV.map(f=>`<div class="kpi-card${rnFaixa===f.key?' active':''}" onclick="rnFaixa=rnFaixa==='${f.key}'?null:'${f.key}';renderRenovacoes()">
+      <div class="kpi-dot" style="background:${f.color}"></div><div class="kpi-label">${esc(f.label)}</div>
+      <div class="kpi-value">${cnt(f.key)}</div><div class="kpi-sub">${esc(f.sub)}</div></div>`).join('')+
+    `<div class="kpi-card${rnFaixa===null?' active':''}" onclick="rnFaixa=null;renderRenovacoes()"><div class="kpi-label">Total</div><div class="kpi-value">${list.length}</div><div class="kpi-sub">a acompanhar</div></div>`;
+  const shown=rnSort(rnFaixa?list.filter(r=>r.faixaRenov===rnFaixa):list,val('rnGroup'));
+  if(!shown.length){tb.innerHTML='<tr><td colspan="8"><div class="empty-state"><div class="ico">✅</div><p>Nada a cobrar nesta seleção</p></div></td></tr>';}
+  else{
+    const group=val('rnGroup');let last=null,html='';
+    shown.forEach(r=>{
+      if(group){
+        const k=group==='filial'?`${r.branch.sigla} — ${r.branch.nome}`:(r.branch.auditor||'Sem auditor');
+        if(k!==last){last=k;const n=shown.filter(x=>(group==='filial'?`${x.branch.sigla} — ${x.branch.nome}`:(x.branch.auditor||'Sem auditor'))===k).length;
+          html+=`<tr><td colspan="8" style="background:var(--surface2);font-weight:700;font-size:12px">${esc(k)} <span style="color:var(--text3);font-weight:400">· ${n} doc(s)</span></td></tr>`;}
+      }
+      html+=`<tr>
+        <td class="td-filial">${esc(r.branch.sigla)}<br><span style="font-size:10px;color:var(--text3)">${esc(r.branch.regional||'')}</span></td>
+        <td style="font-size:12px">${esc(r.branch.auditor||'—')}</td>
+        <td class="td-doc">${esc(r.docNome)}${r.obrigatorio?' <span class="obrig-badge">⚠ OBRIGATÓRIO</span>':''}</td>
+        <td>${rnFaixaBadge(r.faixaRenov)}</td>
+        <td style="font-size:12px;white-space:nowrap">${fmtDate(r.dataVencimento)}</td>
+        <td style="font-size:12px;white-space:nowrap">${rnInicioTxt(r)}</td>
+        <td>${statusBadge(r.status)}</td>
+        <td style="white-space:nowrap"><button class="btn btn-secondary btn-sm" onclick="openEditModal('${r.id}')">✏ Editar</button></td></tr>`;
+    });
+    tb.innerHTML=html;
+  }
+  const f=document.getElementById('rnFooter');
+  if(f) f.textContent=`${shown.length} registros exibidos · ${base.length} no total · prazos conforme planilha de início de renovação`;
+}
+function exportCsvRenovacoes(){
+  const l=rnSort(rnFaixa?rnFiltered().filter(r=>r.faixaRenov===rnFaixa):rnFiltered(),'auditor');
+  const rows=[['Filial','Sigla','Regional','Auditor','E-mail supervisor','Documento','Faixa','Vencimento','Início da renovação','Dias p/ vencer','Status','Obrigatório']];
+  l.forEach(r=>rows.push([r.branch.nome,r.branch.sigla,r.branch.regional||'',r.branch.auditor||'',r.branch.email_supervisor||'',r.docNome,FAIXAS_RENOV.find(f=>f.key===r.faixaRenov).label,r.dataVencimento||'',r.dataInicioRenovacao||'',r.diasParaVencer,r.status,r.obrigatorio?'Sim':'Não']));
+  downloadCsv('renovacoes_cobranca.csv',rows);
 }
 
 /* ─── EDIT MODAL ─────────────────────────────────────────────────────────*/
@@ -1205,6 +1343,7 @@ function saveEdit(){
 
   closeEditModal();
   renderAll();
+  renderRenovacoes();
   queueSync();
   toast('Salvo · Histórico registrado','success');
 }
@@ -1759,7 +1898,7 @@ async function zerarPainel(){
 /* ─── CSV EXPORT ──────────────────────────────────────────────────────────*/
 function downloadCsv(filename, rows){
   const bom='﻿';
-  const csv=bom+rows.map(r=>r.map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(',')).join('\n');
+  const csv=bom+rows.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a');
   a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
   a.download=filename;
