@@ -473,7 +473,7 @@ html[data-theme="dark"] .obrig-badge{background:#3A1E00;color:#FFB74D;border-col
     <div class="filter-group"><label>Tipo</label><select id="rnTipo" onchange="renderRenovacoes()"><option value="">Todos</option></select></div>
     <div class="filter-group"><label>Obrigatório</label>
       <select id="rnObrig" onchange="renderRenovacoes()">
-        <option value="">Todos</option><option value="1">Somente obrigatórios</option><option value="0">Somente não obrigatórios</option>
+        <option value="1">Somente obrigatórios</option><option value="">Todos</option><option value="0">Somente não obrigatórios</option>
       </select></div>
     <div class="filter-group"><label>Agrupar</label>
       <select id="rnGroup" onchange="renderRenovacoes()"><option value="">Nenhum</option><option value="filial">Por filial</option><option value="auditor">Por auditor</option></select></div>
@@ -1228,7 +1228,8 @@ function rnSetSort(col){
 }
 function rnReset(){
   rnFaixa=null;
-  ['rnFilial','rnRegional2','rnAuditor','rnTipo','rnObrig','rnGroup','rnBusca'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  ['rnFilial','rnRegional2','rnAuditor','rnTipo','rnGroup','rnBusca'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  const rnObrigEl=document.getElementById('rnObrig');if(rnObrigEl)rnObrigEl.value='1';
   rnSetRegiao(null);
 }
 function rnFill(id,opts){
